@@ -1,0 +1,88 @@
+name: Playwright Tests
+on:
+  push:
+    branches: [main, develop, feature/*]
+  pull_request:
+    branches: [main, develop]
+
+# Allow this workflow to trigger other workflows
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  playwright-tests:
+    timeout-minutes: 60
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node-version: [18.x, 20.x]
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Setup Node.js ${{ matrix.node-version }}
+      uses: actions/setup-node@v4
+      with:
+        node-version: ${{ matrix.node-version }}
+        cache: 'npm'
+
+    - name: Install dependencies
+      run: npm ci
+
+    - name: Install Playwright browsers
+      run: npx playwright install --with-deps
+
+    - name: Run TypeScript type check
+      run: npm run type-check
+
+    - name: Run Playwright tests
+      run: npm run test:ci
+      env:
+        BASE_URL: ${{ secrets.BASE_URL || 'http://localhost:3000' }}
+        TEST_USERNAME: ${{ secrets.TEST_USERNAME }}
+        TEST_PASSWORD: ${{ secrets.TEST_PASSWORD }}
+        CI: true
+        HEADLESS: true
+
+    - name: Upload Playwright test report
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: playwright-report-${{ matrix.node-version }}
+        path: playwright-report/
+        retention-days: 7
+
+    - name: Upload test results (JUnit)
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: test-results-${{ matrix.node-version }}
+        path: test-results/
+        retention-days: 7
+
+  # Optional: Add a job to run accessibility or performance tests
+  accessibility-tests:
+    needs: playwright-tests
+    runs-on: ubuntu-latest
+    if: ${{ always() && needs.playwright-tests.result == 'success' }}
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '20.x'
+        cache: 'npm'
+
+    - name: Install dependencies
+      run: npm ci
+
+    - name: Run accessibility tests
+      run: npx playwright test --grep "@accessibility"
+      env:
+        BASE_URL: ${{ secrets.BASE_URL }}
+        CI: true
